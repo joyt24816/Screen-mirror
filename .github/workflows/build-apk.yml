@@ -1,0 +1,57 @@
+name: Unzip & Build Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip project archive
+        shell: bash
+        run: |
+          ZIP_FILE="ScreenHost_Android_Project.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1)
+          fi
+          if [ -z "$ZIP_FILE" ]; then
+            echo "لم يتم العثور على أي ملف مضغوط (.zip) داخل المستودع"
+            exit 1
+          fi
+          echo "Found archive: $ZIP_FILE"
+          rm -rf extracted_project
+          mkdir -p extracted_project
+          unzip -o "$ZIP_FILE" -d extracted_project
+
+          PROJECT_DIR=$(dirname "$(find extracted_project -maxdepth 3 -name 'settings.gradle.kts' | head -n 1)")
+          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+            echo "لم يتم العثور على settings.gradle.kts بعد فك الضغط"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Detected Android project at: $PROJECT_DIR"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenHost-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
